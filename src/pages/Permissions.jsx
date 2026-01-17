@@ -17,14 +17,40 @@ const Permissions = () => {
   const fetchPermissions = async () => {
     try {
       setError('')
+      setLoading(true)
       const response = await api.get('/permissions')
-      setPermissions(response.data)
+      console.log('Réponse complète de /permissions :', response)
+      
+      // Gestion des différents formats de réponse
+      let permissionsData = [];
+      
+      if (Array.isArray(response.data)) {
+        permissionsData = response.data;
+      } 
+      else if (response.data && Array.isArray(response.data.data)) {
+        permissionsData = response.data.data;
+      }
+      else if (response.data && Array.isArray(response.data.permissions)) {
+        permissionsData = response.data.permissions;
+      }
+      else if (response.data && typeof response.data === 'object') {
+        // Si c'est un objet, on convertit en tableau
+        permissionsData = Object.values(response.data);
+      }
+      
+      console.log('Données des permissions extraites :', permissionsData);
+      setPermissions(permissionsData);
+      
+      if (permissionsData.length === 0) {
+        console.warn('Aucune permission trouvée dans la réponse');
+      }
     } catch (error) {
       const errorMessage = error.userMessage || 
                           error.response?.data?.message || 
                           'Erreur lors du chargement des permissions'
       setError(errorMessage)
-      console.error('Erreur lors du chargement des permissions:', error)
+      setPermissions([])
+      console.error('Erreur complète :', error)
     } finally {
       setLoading(false)
     }
@@ -78,7 +104,20 @@ const Permissions = () => {
     }
   }
 
-  if (loading) return <div className="admin-page">Chargement...</div>
+  if (loading) return <div className="admin-page">Chargement des permissions...</div>
+  
+  if (error) {
+    return (
+      <div className="admin-page">
+        <div className="error-message">
+          <p>Erreur lors du chargement des permissions : {error}</p>
+          <button onClick={fetchPermissions} className="btn-primary">
+            Réessayer
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="admin-page">
@@ -142,7 +181,8 @@ const Permissions = () => {
             </tr>
           </thead>
           <tbody>
-            {permissions.map((permission) => (
+            {permissions && permissions.length > 0 ? (
+              permissions.map((permission) => (
               <tr key={permission.id}>
                 <td>{permission.id}</td>
                 <td>{permission.name}</td>
@@ -162,7 +202,14 @@ const Permissions = () => {
                   </button>
                 </td>
               </tr>
-            ))}
+              ))
+            ) : (
+              <tr>
+                <td colSpan="4" className="no-data">
+                  Aucune permission trouvée
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

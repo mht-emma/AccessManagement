@@ -20,13 +20,17 @@ const Resources = () => {
     try {
       setError('')
       const response = await api.get('/resources')
-      setResources(response.data)
+      // S'assurer que response.data est un tableau
+      const resourcesData = Array.isArray(response.data) ? response.data : []
+      setResources(resourcesData)
     } catch (error) {
       const errorMessage = error.userMessage || 
                           error.response?.data?.message || 
                           'Erreur lors du chargement des ressources'
       setError(errorMessage)
       console.error('Erreur lors du chargement des ressources:', error)
+      // S'assurer que resources est un tableau même en cas d'erreur
+      setResources([])
     } finally {
       setLoading(false)
     }

@@ -58,7 +58,8 @@
 /* ========== ERROR MESSAGE ========== */
 .error-message {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-3);
   padding: var(--space-4);
   background: var(--color-danger-bg);
@@ -67,6 +68,34 @@
   color: var(--color-danger);
   font-size: var(--text-sm);
   animation: shake 0.5s ease;
+  margin-bottom: var(--space-4);
+}
+
+.error-message p {
+  margin: 0;
+}
+
+.error-message .btn-primary {
+  margin-top: var(--space-2);
+  background: var(--color-danger);
+  color: white;
+}
+
+.error-message .btn-primary:hover {
+  background: var(--color-danger-dark);
+  transform: none;
+  box-shadow: none;
+}
+
+/* ========== NO DATA MESSAGE ========== */
+.no-data {
+  text-align: center;
+  padding: var(--space-8) var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  background: var(--bg-secondary);
+  border-radius: var(--radius-md);
+  margin: var(--space-4) 0;
 }
 
 .error-message::before {

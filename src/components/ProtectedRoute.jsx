@@ -1,122 +1,194 @@
-import React, { useEffect, useState } from 'react'
-import { useNavigate, useLocation } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
-import api from '../services/api'
-import StatusBadge from './StatusBadge'
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
-const ProtectedRoute = ({ children, requiredRole = null }) => {
-  const { user, isAuthenticated, isAdmin } = useAuth()
-  const navigate = useNavigate()
-  const location = useLocation()
-  const [accessStatus, setAccessStatus] = useState(null)
-  const [loading, setLoading] = useState(true)
+// Mappage des chemins aux permissions requises
+const pathToPermission = {
+  '/dashboard': 'READ_DASHBOARD',
+  '/users': 'READ_USERS',
+  '/roles': 'READ_ROLES',
+  '/permissions': 'READ_PERMISSIONS',
+  '/resources': 'READ_RESOURCES',
+  '/ips': 'READ_IPS',
+  '/access-attempts': 'READ_ACCESS_ATTEMPTS',
+  '/graph': 'READ_GRAPH',
+  '/profile': 'READ_PROFILE',
+  '/settings': 'WRITE_SETTINGS',
+  '/admin': 'ADMIN_ACCESS'
+};
 
-  useEffect(() => {
-    const checkAccess = async () => {
-      if (!isAuthenticated) {
-        navigate('/login', { state: { from: location.pathname } })
-        return
-      }
+// État de chargement global pour éviter les vérifications multiples
+const loadingStates = new Map();
 
-      // Vérifier le rôle requis si spécifié (vérification côté frontend rapide)
-      if (requiredRole && !isAdmin) {
-        navigate('/forbidden', { state: { reason: 'Accès réservé aux administrateurs' } })
-        setLoading(false)
-        return
-      }
+const ProtectedRoute = ({ 
+  children, 
+  requiredRole = null, 
+  requiredPermission: explicitPermission = null,
+  loadingComponent: LoadingComponent = null
+}) => {
+  const { 
+    user, 
+    isAuthenticated, 
+    isAdmin, 
+    hasPermission: contextHasPermission,
+    hasRole: contextHasRole
+  } = useAuth();
+  
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [isAuthorized, setIsAuthorized] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  
+  // Identifiant unique pour cette instance de vérification
+  const verificationId = useMemo(() => 
+    `${location.pathname}-${explicitPermission || ''}-${requiredRole || ''}`,
+    [location.pathname, explicitPermission, requiredRole]
+  );
+  
+  // Déterminer la permission requise en fonction du chemin
+  const requiredPermissionForPath = useMemo(() => {
+    if (explicitPermission) return explicitPermission;
+    
+    // Trouver la correspondance la plus longue dans le chemin
+    const matchingPath = Object.keys(pathToPermission)
+      .filter(path => location.pathname.startsWith(path))
+      .sort((a, b) => b.length - a.length)[0];
+      
+    return matchingPath ? pathToPermission[matchingPath] : null;
+  }, [location.pathname, explicitPermission]);
 
-      try {
-        // Le backend utilise un middleware accessControl qui vérifie automatiquement
-        // On peut utiliser l'endpoint de vérification explicite pour avoir le statut détaillé
-        // Si l'endpoint n'existe pas, le middleware backend gérera l'accès lors des appels API
-        const resource = location.pathname === '/' ? '/home' : location.pathname
-        const pathToCheck = resource.replace(/^\//, '') // Enlever le / initial
-        
-        // Essayer d'appeler l'endpoint de vérification si disponible
-        // Si l'endpoint n'existe pas (404), on continue quand même
-        // Le middleware backend vérifiera lors des vrais appels API
-        try {
-          const response = await api.get(`/check-access/${pathToCheck}`)
-          const decision = response.data || { status: 'AUTHORIZED' }
-          const { status, reason } = decision
-          
-          setAccessStatus({ status, reason })
-
-          if (status === 'REFUSED') {
-            navigate('/forbidden', { state: { reason: reason || 'Accès refusé' } })
-            setLoading(false)
-            return
-          }
-        } catch (checkError) {
-          // Si l'endpoint /check-access n'existe pas (404), ce n'est pas grave
-          // Le middleware backend gérera l'accès lors des appels API réels
-          if (checkError.response?.status !== 404) {
-            // Autre erreur (403, 401, etc.) = accès refusé
-            if (checkError.isForbidden || checkError.response?.status === 403 || checkError.response?.status === 401) {
-              navigate('/forbidden', { 
-                state: { reason: checkError.userMessage || 'Accès refusé' } 
-              })
-              setLoading(false)
-              return
-            }
-            // Erreur réseau ou autre - on continue quand même, le middleware backend gérera
-            console.warn('Erreur lors de la vérification d\'accès (non bloquante):', checkError)
-          }
-        }
-      } catch (error) {
-        console.error('Erreur lors de la vérification d\'accès:', error)
-        // Erreur critique - on refuse par sécurité
-        if (error.isForbidden || error.response?.status === 403 || error.response?.status === 401) {
-          navigate('/forbidden', { 
-            state: { reason: error.userMessage || 'Accès refusé' } 
-          })
-        } else {
-          // Erreur réseau - on continue quand même, le middleware backend gérera
-          console.warn('Erreur réseau lors de la vérification (non bloquante):', error)
-        }
-      } finally {
-        setLoading(false)
-      }
+  const verifyAccess = useCallback(async () => {
+    // Vérifier si une vérification est déjà en cours pour ce chemin
+    if (loadingStates.has(verificationId)) {
+      return;
     }
+    
+    loadingStates.set(verificationId, true);
+    setIsLoading(true);
+    
+    console.log('=== Vérification des accès ===');
+    console.log('Chemin:', location.pathname);
+    console.log('Utilisateur:', user);
+    console.log('Est authentifié:', isAuthenticated);
+    console.log('Est admin:', isAdmin);
+    console.log('Rôle requis:', requiredRole);
+    console.log('Permission requise:', requiredPermissionForPath);
+    
+    try {
+      // 0. Vérifier si l'utilisateur est administrateur
+      if (isAdmin) {
+        console.log('Accès administrateur accordé - Accès complet');
+        setIsAuthorized(true);
+        return;
+      }
 
-    checkAccess()
-  }, [location.pathname, isAuthenticated, user, isAdmin, requiredRole, navigate])
+      // 1. Vérifier l'authentification
+      if (!isAuthenticated) {
+        console.log('Non authentifié - Redirection vers /login');
+        navigate('/login', { 
+          state: { 
+            from: location.pathname,
+            message: 'Veuillez vous connecter pour accéder à cette page'
+          },
+          replace: true
+        });
+        return;
+      }
 
-  if (loading) {
-    return (
-      <div style={{ padding: '2rem', textAlign: 'center' }}>
-        <p>Vérification de l'accès...</p>
-      </div>
-    )
-  }
+      // 2. Vérifier le rôle si spécifié
+      if (requiredRole && !contextHasRole(requiredRole)) {
+        console.log(`Rôle requis non trouvé - Requis: ${requiredRole}, Actuel:`, user?.role || user?.roles);
+        navigate('/forbidden', { 
+          state: { 
+            reason: `Accès réservé aux utilisateurs avec le rôle: ${requiredRole}`,
+            requiredRole,
+            currentRole: user?.role || user?.roles?.join(', ')
+          },
+          replace: true
+        });
+        return;
+      }
 
-  if (!isAuthenticated) {
-    return null
-  }
+      // 3. Vérifier la permission si spécifiée
+      if (requiredPermissionForPath) {
+        console.log('Vérification de la permission:', requiredPermissionForPath);
+        const hasAccess = await contextHasPermission(requiredPermissionForPath);
+        console.log('Résultat de la vérification:', hasAccess);
+        
+        if (!hasAccess) {
+          console.log('Permission refusée - Redirection vers /forbidden');
+          navigate('/forbidden', { 
+            state: { 
+              reason: `Permission requise : ${requiredPermissionForPath}`,
+              requiredPermission: requiredPermissionForPath,
+              userPermissions: user?.permissions || []
+            },
+            replace: true
+          });
+          return;
+        }
+      }
+      
+      // Si on arrive ici, l'accès est autorisé
+      setIsAuthorized(true);
+    } catch (error) {
+      console.error('Erreur lors de la vérification des droits d\'accès:', error);
+      navigate('/error', { 
+        state: { 
+          error: 'Erreur de vérification des droits',
+          details: error.message
+        },
+        replace: true
+      });
+    } finally {
+      setIsLoading(false);
+      loadingStates.delete(verificationId);
+    }
+  }, [
+    isAuthenticated, 
+    requiredRole, 
+    requiredPermissionForPath, 
+    location.pathname, 
+    navigate, 
+    verificationId,
+    contextHasPermission,
+    contextHasRole,
+    user?.permissions,
+    user?.role
+  ]);
 
-  return (
-    <>
-      {accessStatus && accessStatus.status === 'SUSPICIOUS' && (
-        <div style={{
-          backgroundColor: '#fff3cd',
-          border: '1px solid #ffc107',
-          padding: '1rem',
-          margin: '1rem',
-          borderRadius: '4px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '1rem'
-        }}>
-          <StatusBadge status="SUSPICIOUS" />
-          <span>
-            <strong>Accès suspect détecté:</strong> {accessStatus.reason || 'Tentative d\'accès inhabituelle'}
-          </span>
+  // Effet pour vérifier les droits d'accès
+  useEffect(() => {
+    verifyAccess();
+    
+    // Nettoyage
+    return () => {
+      loadingStates.delete(verificationId);
+    };
+  }, [verifyAccess, verificationId]);
+
+  // Afficher le composant de chargement personnalisé s'il est fourni
+  if (isLoading) {
+    return LoadingComponent ? (
+      <LoadingComponent />
+    ) : (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500 mx-auto"></div>
+          <p className="mt-4 text-gray-600">Vérification des droits d'accès...</p>
         </div>
-      )}
-      {children}
-    </>
-  )
-}
+      </div>
+    );
+  }
 
-export default ProtectedRoute
+  // Si l'accès est autorisé, afficher les enfants
+  if (isAuthorized) {
+    return children;
+  }
+
+  // Par défaut, ne rien afficher (les redirections sont gérées dans verifyAccess)
+  return null;
+};
+
+export default ProtectedRoute;
 

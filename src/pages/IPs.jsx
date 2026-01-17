@@ -20,13 +20,17 @@ const IPs = () => {
     try {
       setError('')
       const response = await api.get('/ips')
-      setIPs(response.data)
+      // S'assurer que response.data est un tableau
+      const ipsData = Array.isArray(response.data) ? response.data : []
+      setIPs(ipsData)
     } catch (error) {
       const errorMessage = error.userMessage || 
                           error.response?.data?.message || 
                           'Erreur lors du chargement des adresses IP'
       setError(errorMessage)
       console.error('Erreur lors du chargement des adresses IP:', error)
+      // S'assurer que ips est un tableau même en cas d'erreur
+      setIPs([])
     } finally {
       setLoading(false)
     }

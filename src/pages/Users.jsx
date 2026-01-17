@@ -23,14 +23,45 @@ const Users = () => {
   const fetchUsers = async () => {
     try {
       setError('')
+      setLoading(true)
       const response = await api.get('/users')
-      setUsers(response.data)
+      console.log('Réponse complète de /users :', response)
+      
+      // Extraire les données de la réponse
+      let usersData = [];
+      
+      // Si la réponse est un tableau, l'utiliser directement
+      if (Array.isArray(response.data)) {
+        usersData = response.data;
+      } 
+      // Si la réponse est un objet avec une propriété 'data' qui est un tableau
+      else if (response.data && Array.isArray(response.data.data)) {
+        usersData = response.data.data;
+      }
+      // Si la réponse est un objet avec une propriété 'users' qui est un tableau
+      else if (response.data && Array.isArray(response.data.users)) {
+        usersData = response.data.users;
+      }
+      // Si la réponse est un objet avec des propriétés qui sont des objets utilisateur
+      else if (response.data && typeof response.data === 'object') {
+        // Convertir l'objet en tableau
+        usersData = Object.values(response.data);
+      }
+      
+      console.log('Données utilisateurs extraites :', usersData);
+      setUsers(usersData);
+      
+      // Si pas d'utilisateurs trouvés
+      if (usersData.length === 0) {
+        console.warn('Aucun utilisateur trouvé dans la réponse');
+      }
     } catch (error) {
+      console.error('Erreur complète :', error)
       const errorMessage = error.userMessage || 
                           error.response?.data?.message || 
                           'Erreur lors du chargement des utilisateurs'
       setError(errorMessage)
-      console.error('Erreur lors du chargement des utilisateurs:', error)
+      setUsers([])
     } finally {
       setLoading(false)
     }
@@ -94,7 +125,20 @@ const Users = () => {
     }
   }
 
-  if (loading) return <div className="admin-page">Chargement...</div>
+  if (loading) return <div className="admin-page">Chargement des utilisateurs...</div>
+  
+  if (error) {
+    return (
+      <div className="admin-page">
+        <div className="error-message">
+          <p>Erreur lors du chargement des utilisateurs : {error}</p>
+          <button onClick={fetchUsers} className="btn-primary">
+            Réessayer
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="admin-page">
@@ -175,7 +219,8 @@ const Users = () => {
             </tr>
           </thead>
           <tbody>
-            {users.map((user) => (
+            {users && users.length > 0 ? (
+              users.map((user) => (
               <tr key={user.id}>
                 <td>{user.id}</td>
                 <td>{user.username}</td>
@@ -196,7 +241,14 @@ const Users = () => {
                   </button>
                 </td>
               </tr>
-            ))}
+              ))
+            ) : (
+              <tr>
+                <td colSpan="5" className="no-data">
+                  Aucun utilisateur trouvé
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
